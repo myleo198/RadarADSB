@@ -4,6 +4,7 @@ import subprocess
 import importlib.util
 import site
 import time
+from datetime import datetime
 
 # ==============================================================================
 # HỆ THỐNG TỰ ĐỘNG NHẬN DIỆN VÀ CÀI ĐẶT THƯ VIỆN KHỞI ĐỘNG (PYTHON 3.14+)
@@ -91,11 +92,12 @@ except ImportError:
     HAS_PANDAS = False
 
 # ==============================================================================
-# BẢO TOÀN NGUYÊN VẸN 100% LOGIC CỦA BỆ HẠ TỪ ĐÂY ĐẾN CUỐI
+# QUẢN LÝ CACHE & LỊCH SỬ TÍCH HỢP TẠI THƯ MỤC GỐC THEO THÁNH CHỈ
 # ==============================================================================
-CONFIG_FILE = "api_keys.json"
-CACHE_FILE = "aero_cache_history.json"
-TEMP_CACHE_FILE = "temp_filtered_cache.json"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+RADAR_CACHE_FILE = os.path.join(BASE_DIR, "radar_cache.json")
+CACHE_FILE = os.path.join(BASE_DIR, "aero_cache_history.json")
+TEMP_CACHE_FILE = os.path.join(BASE_DIR, "temp_filtered_cache.json")
 
 TARGET_FILES = [
     'VNtinhthanh34.geojson', 'airports.csv', 'airport-frequencies.csv', 
@@ -106,21 +108,46 @@ TARGET_FILES = [
     'range.high', 'range.low', 'range.term', 'TACAN_freq.dat'
 ]
 
-def load_config():
-    if os.path.exists(CONFIG_FILE):
+# Nô tài khởi tạo cấu trúc json hợp nhất tại thư mục gốc
+def init_radar_cache():
+    if not os.path.exists(RADAR_CACHE_FILE):
+        default_structure = {
+            "api_keys": {
+                "opensky_client_id": "", "opensky_client_secret": "",
+                "airlabs_key": "", "airlabs_enabled": False,
+                "aviationstack_key": "", "aviationstack_enabled": False,
+                "opensky_calls": 0, "airlabs_calls": 0, "aviationstack_calls": 0,
+                "map_lat": 19.9033, "map_lon": 105.4683, "map_zoom": 7,
+                "last_csv_folder": "",
+                "last_file_status": {},
+                "selected_files": {f: True for f in TARGET_FILES}
+            },
+            "api_history": []
+        }
         try:
-            with open(CONFIG_FILE, 'r', encoding='utf-8', errors='ignore') as f:
-                config = json.load(f)
-                if "map_lat" not in config: config["map_lat"] = 19.9033
-                if "map_lon" not in config: config["map_lon"] = 105.4683
-                if "map_zoom" not in config: config["map_zoom"] = 7
-                if "last_csv_folder" not in config: config["last_csv_folder"] = ""
-                if "last_file_status" not in config: config["last_file_status"] = {}
-                if "selected_files" not in config: 
-                    config["selected_files"] = {f: True for f in TARGET_FILES}
-                return config
+            with open(RADAR_CACHE_FILE, 'w', encoding='utf-8') as f:
+                json.dump(default_structure, f, indent=4)
         except:
             pass
+
+init_radar_cache()
+
+def load_config():
+    init_radar_cache()
+    try:
+        with open(RADAR_CACHE_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+            config = data.get("api_keys", {})
+            if "map_lat" not in config: config["map_lat"] = 19.9033
+            if "map_lon" not in config: config["map_lon"] = 105.4683
+            if "map_zoom" not in config: config["map_zoom"] = 7
+            if "last_csv_folder" not in config: config["last_csv_folder"] = ""
+            if "last_file_status" not in config: config["last_file_status"] = {}
+            if "selected_files" not in config: 
+                config["selected_files"] = {f: True for f in TARGET_FILES}
+            return config
+    except:
+        pass
     return {
         "opensky_client_id": "", "opensky_client_secret": "",
         "airlabs_key": "", "airlabs_enabled": False,
@@ -133,8 +160,42 @@ def load_config():
     }
 
 def save_config(config_data):
-    with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
-        json.dump(config_data, f, indent=4)
+    init_radar_cache()
+    try:
+        with open(RADAR_CACHE_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except:
+        data = {"api_keys": {}, "api_history": []}
+    
+    data["api_keys"] = config_data
+    try:
+        with open(RADAR_CACHE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=4, ensure_ascii=False)
+    except:
+        pass
+
+def log_api_call(api_name, url, status):
+    init_radar_cache()
+    try:
+        with open(RADAR_CACHE_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        
+        history = data.get("api_history", [])
+        history.append({
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "api_name": api_name,
+            "url": url,
+            "status": status
+        })
+        
+        if len(history) > 1000:
+            history = history[-1000:]
+            
+        data["api_history"] = history
+        with open(RADAR_CACHE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=4, ensure_ascii=False)
+    except:
+        pass
 
 def in_sea_region(lat, lon):
     return 5.0 <= lat <= 25.0 and 97.0 <= lon <= 120.0
@@ -230,7 +291,7 @@ class ModernDataLoaderThread(QThread):
                                         if in_sea_region(lat, lon):
                                             coord_key = (round(lat, 3), round(lon, 3))
                                             if coord_key not in navaid_dict: navaid_dict[coord_key] = set()
-                                            name = f"{parts[7]} ({" ".join(parts[8:])} - FG_{parts[0]} - {parts[4]})"
+                                            name = f"{parts[7]} ({' '.join(parts[8:])} - FG_{parts[0]} - {parts[4]})"
                                             navaid_dict[coord_key].add(name)
                                     except: pass
                         loaded_files[nav_file] = True
@@ -408,11 +469,11 @@ class ModernDataLoaderThread(QThread):
 
             self.file_status_ready.emit(loaded_files)
             self.progress_update.emit("Đang lưu lịch sử vào tệp Cache JSON...", 95)
-            cache_path = os.path.abspath(CACHE_FILE)
-            with open(cache_path, 'w', encoding='utf-8') as f:
+            
+            with open(CACHE_FILE, 'w', encoding='utf-8') as f:
                 json.dump(geo_data, f, ensure_ascii=False)
 
-            self.csv_data_ready.emit(cache_path)
+            self.csv_data_ready.emit(os.path.abspath(CACHE_FILE))
             self.progress_update.emit("Hoàn tất xử lý ngoại tuyến!", 100)
 
         except Exception as e:
@@ -422,17 +483,24 @@ class ApiSettingsDialog(QDialog):
     def __init__(self, current_config, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Cài Đặt Hàm Lượng API (API Keys)")
-        self.resize(500, 400)
+        self.resize(550, 500)
         self.config = current_config
         
         layout = QVBoxLayout(self)
+        
+        # Bổ sung nút Nhập Cache theo đúng thánh chỉ của bệ hạ
+        import_btn = QPushButton("📂 Nhập Cache cấu hình API (radar_cache.json)")
+        import_btn.setStyleSheet("background-color: #f39c12; color: white; font-weight: bold; padding: 10px; border-radius: 4px; margin-bottom: 10px;")
+        import_btn.clicked.connect(self.import_cache)
+        layout.addWidget(import_btn)
+
         form_layout = QFormLayout()
         
         self.os_client_id_input = QLineEdit(self.config.get("opensky_client_id", ""))
         self.os_secret_input = QLineEdit(self.config.get("opensky_client_secret", ""))
         self.os_secret_input.setEchoMode(QLineEdit.EchoMode.Password)
         
-        os_btn = QPushButton("Mở trang web OpenSky")
+        os_btn = QPushButton("Mở trang web lấy API OpenSky")
         os_btn.clicked.connect(lambda: webbrowser.open("https://opensky-network.org/"))
         
         form_layout.addRow(QLabel("<b>OpenSky Client ID:</b>"), self.os_client_id_input)
@@ -443,15 +511,27 @@ class ApiSettingsDialog(QDialog):
         self.al_enable = QCheckBox("Kích hoạt AirLabs (1000 req/tháng)")
         self.al_enable.setChecked(self.config.get("airlabs_enabled", False))
         
+        al_btn = QPushButton("Mở trang web lấy API AirLabs")
+        al_btn.clicked.connect(lambda: webbrowser.open("https://airlabs.co/"))
+        
         form_layout.addRow(QLabel("<b>AirLabs API Key:</b>"), self.al_key_input)
         form_layout.addRow("", self.al_enable)
+        form_layout.addRow("", al_btn)
         
         self.av_key_input = QLineEdit(self.config.get("aviationstack_key", ""))
         self.av_enable = QCheckBox("Kích hoạt AviationStack (100 req/tháng)")
         self.av_enable.setChecked(self.config.get("aviationstack_enabled", False))
         
+        av_btn = QPushButton("Mở trang web lấy API AviationStack")
+        av_btn.clicked.connect(lambda: webbrowser.open("https://aviationstack.com/"))
+        
         form_layout.addRow(QLabel("<b>AviationStack Key:</b>"), self.av_key_input)
         form_layout.addRow("", self.av_enable)
+        form_layout.addRow("", av_btn)
+        
+        adsb_btn = QPushButton("Mở trang web ADSB.fi (API Miễn phí, không cần Key)")
+        adsb_btn.clicked.connect(lambda: webbrowser.open("https://adsb.fi/"))
+        form_layout.addRow(QLabel("<b>ADSB.fi (Miễn phí):</b>"), adsb_btn)
 
         layout.addLayout(form_layout)
         
@@ -464,6 +544,28 @@ class ApiSettingsDialog(QDialog):
         save_btn.setStyleSheet("background-color: #27ae60; color: white; font-weight: bold; padding: 10px;")
         save_btn.clicked.connect(self.save_and_close)
         layout.addWidget(save_btn)
+
+    def import_cache(self):
+        # Tính năng trỏ file cache phục vụ bệ hạ
+        file_path, _ = QFileDialog.getOpenFileName(self, "Chọn file radar_cache.json", os.path.dirname(os.path.abspath(__file__)), "JSON Files (*.json)")
+        if file_path:
+            try:
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                
+                # Trích xuất phần api_keys
+                imported_keys = data.get("api_keys", data)
+                
+                self.os_client_id_input.setText(imported_keys.get("opensky_client_id", ""))
+                self.os_secret_input.setText(imported_keys.get("opensky_client_secret", ""))
+                self.al_key_input.setText(imported_keys.get("airlabs_key", ""))
+                self.al_enable.setChecked(imported_keys.get("airlabs_enabled", False))
+                self.av_key_input.setText(imported_keys.get("aviationstack_key", ""))
+                self.av_enable.setChecked(imported_keys.get("aviationstack_enabled", False))
+                
+                QMessageBox.information(self, "Thành công", "Đã nhập thông số từ Cache thành công! Bệ hạ vui lòng ấn Lưu Cài Đặt bên dưới.")
+            except Exception as e:
+                QMessageBox.warning(self, "Lỗi", f"Không thể đọc file cache. Có thể định dạng không hợp lệ: {e}")
 
     def reset_counters(self):
         self.config["opensky_calls"] = 0
@@ -537,16 +639,24 @@ class DataFetcher(QThread):
             url_opensky = "https://opensky-network.org/api/states/all?lamin=5.0&lomin=97.0&lamax=25.0&lomax=120.0"
             auth = (self.config.get("opensky_client_id"), self.config.get("opensky_client_secret")) if self.config.get("opensky_client_id") else None
             res_os = requests.get(url_opensky, auth=auth, timeout=10)
+            
+            log_url_os = f"{url_opensky} | Auth: {auth[0]}:{auth[1]}" if auth else url_opensky
+            log_api_call("OpenSky", log_url_os, res_os.status_code)
+            
             self.api_called.emit("opensky")
             if res_os.status_code == 200:
                 for s in res_os.json().get('states', []):
                     if s[5] is not None and s[6] is not None:
                         add_or_update_plane(s[0], s[1], s[5], s[6], s[7], s[9], s[10], 'OpenSky')
-        except: pass
+        except Exception as e:
+            log_url_os = f"{url_opensky} | Auth: {auth[0]}:{auth[1]}" if auth else url_opensky
+            log_api_call("OpenSky", log_url_os, f"ERROR: {str(e)}")
+            pass
 
         def fetch_readsb(url, source_name):
             try:
                 res = requests.get(url, timeout=10)
+                log_api_call(source_name, url, res.status_code) 
                 if res.status_code == 200:
                     for ac in res.json().get('ac', []):
                         alt_m = ac.get('alt_baro', 0)
@@ -554,27 +664,33 @@ class DataFetcher(QThread):
                         spd_ms = ac.get('gs', 0)
                         spd_ms = spd_ms * 0.51444 if isinstance(spd_ms, (int, float)) else 0
                         add_or_update_plane(ac.get('hex', ''), ac.get('flight', ''), ac.get('lon'), ac.get('lat'), alt_m, spd_ms, ac.get('track', 0), source_name)
-            except: pass
+            except Exception as e:
+                log_api_call(source_name, url, f"ERROR: {str(e)}") 
+                pass
 
         fetch_readsb("https://api.airplanes.live/v2/point/15.0/110.0/700", 'Airplanes.live')
         fetch_readsb("https://api.adsb.fi/v2/point/15.0/110.0/700", 'ADSB.fi')
 
         if self.config.get("airlabs_enabled") and self.config.get("airlabs_key"):
+            url_al = f"https://airlabs.co/api/v9/flights?api_key={self.config['airlabs_key']}&bbox=5.0,97.0,25.0,120.0"
             try:
-                url_al = f"https://airlabs.co/api/v9/flights?api_key={self.config['airlabs_key']}&bbox=5.0,97.0,25.0,120.0"
                 res_al = requests.get(url_al, timeout=10)
+                log_api_call("AirLabs", url_al, res_al.status_code) 
                 self.api_called.emit("airlabs")
                 if res_al.status_code == 200:
                     for ac in res_al.json().get('response', []):
                         spd_kmh = ac.get('speed', 0)
                         spd_ms = spd_kmh / 3.6 if isinstance(spd_kmh, (int, float)) else 0
                         add_or_update_plane(ac.get('hex', ''), ac.get('flight_icao', ''), ac.get('lng'), ac.get('lat'), ac.get('alt', 0), spd_ms, ac.get('dir', 0), 'AirLabs')
-            except: pass
+            except Exception as e:
+                log_api_call("AirLabs", url_al, f"ERROR: {str(e)}")
+                pass
 
         if self.config.get("aviationstack_enabled") and self.config.get("aviationstack_key"):
+            url_av = f"http://api.aviationstack.com/v1/flights?access_key={self.config['aviationstack_key']}&flight_status=active"
             try:
-                url_av = f"http://api.aviationstack.com/v1/flights?access_key={self.config['aviationstack_key']}&flight_status=active"
                 res_av = requests.get(url_av, timeout=10)
+                log_api_call("AviationStack", url_av, res_av.status_code) 
                 self.api_called.emit("aviationstack")
                 if res_av.status_code == 200:
                     for ac in res_av.json().get('data', []):
@@ -583,7 +699,9 @@ class DataFetcher(QThread):
                             spd_kmh = live.get('speed_horizontal', 0)
                             spd_ms = spd_kmh / 3.6 if isinstance(spd_kmh, (int, float)) else 0
                             add_or_update_plane('', ac.get('flight', {}).get('icao', ''), live.get('longitude'), live.get('latitude'), live.get('altitude', 0), spd_ms, live.get('direction', 0), 'AviationStack')
-            except: pass
+            except Exception as e:
+                log_api_call("AviationStack", url_av, f"ERROR: {str(e)}")
+                pass
 
         final_planes = []
         for p in planes_dict.values():
