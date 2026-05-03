@@ -291,7 +291,7 @@ class ModernDataLoaderThread(QThread):
                                         if in_sea_region(lat, lon):
                                             coord_key = (round(lat, 3), round(lon, 3))
                                             if coord_key not in navaid_dict: navaid_dict[coord_key] = set()
-                                            name = f"{parts[7]} ({' '.join(parts[8:])} - FG_{parts[0]} - {parts[4]})"
+                                            name = f"{parts[7]} ({" ".join(parts[8:])} - FG_{parts[0]} - {parts[4]})"
                                             navaid_dict[coord_key].add(name)
                                     except: pass
                         loaded_files[nav_file] = True
@@ -488,7 +488,6 @@ class ApiSettingsDialog(QDialog):
         
         layout = QVBoxLayout(self)
         
-        # Bổ sung nút Nhập Cache theo đúng thánh chỉ của bệ hạ
         import_btn = QPushButton("📂 Nhập Cache cấu hình API (radar_cache.json)")
         import_btn.setStyleSheet("background-color: #f39c12; color: white; font-weight: bold; padding: 10px; border-radius: 4px; margin-bottom: 10px;")
         import_btn.clicked.connect(self.import_cache)
@@ -546,14 +545,12 @@ class ApiSettingsDialog(QDialog):
         layout.addWidget(save_btn)
 
     def import_cache(self):
-        # Tính năng trỏ file cache phục vụ bệ hạ
         file_path, _ = QFileDialog.getOpenFileName(self, "Chọn file radar_cache.json", os.path.dirname(os.path.abspath(__file__)), "JSON Files (*.json)")
         if file_path:
             try:
                 with open(file_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 
-                # Trích xuất phần api_keys
                 imported_keys = data.get("api_keys", data)
                 
                 self.os_client_id_input.setText(imported_keys.get("opensky_client_id", ""))
@@ -777,6 +774,8 @@ class FlightRadarApp(QMainWindow):
             cb = QCheckBox(f"⏳ {f}")
             cb.setChecked(saved_selections.get(f, True))
             cb.setStyleSheet("color: #bdc3c7; font-size: 11px;")
+            # Nô tài nối thẳng hành động Click với lệnh Lưu file JSON ngay lập tức
+            cb.clicked.connect(self.save_checkbox_states)
             scroll_content_layout.addWidget(cb)
             self.file_checkboxes[f] = cb
 
@@ -842,6 +841,8 @@ class FlightRadarApp(QMainWindow):
 
     def on_map_loaded(self, ok):
         if ok:
+            # Tuân lệnh bệ hạ: Tự động khởi chạy quá trình nạp dữ liệu Cache theo các Checkbox đã lưu 
+            self.load_from_cache(auto_start=True)
             self.fetch_flight_data()
 
     def open_settings(self):
@@ -863,6 +864,14 @@ class FlightRadarApp(QMainWindow):
         self.config["selected_files"] = status_dict
         save_config(self.config)
         return enabled_files
+
+    def save_checkbox_states(self):
+        """Hàm lưu ngay trạng thái Tick/Bỏ Tick vào file radar_cache.json"""
+        status_dict = {}
+        for f, cb in self.file_checkboxes.items():
+            status_dict[f] = cb.isChecked()
+        self.config["selected_files"] = status_dict
+        save_config(self.config)
 
     def load_modern_data(self):
         enabled_files = self.get_selected_files()
@@ -899,7 +908,8 @@ class FlightRadarApp(QMainWindow):
             self.loader_thread.error_occurred.connect(lambda err: QMessageBox.critical(self, "Lỗi", err))
             self.loader_thread.start()
 
-    def load_from_cache(self):
+    # Nô tài bổ sung tham số auto_start để tự chạy ngầm khi mở app
+    def load_from_cache(self, auto_start=False):
         enabled_files = self.get_selected_files()
         last_folder = self.config.get("last_csv_folder", "")
         
@@ -945,7 +955,9 @@ class FlightRadarApp(QMainWindow):
             except Exception as e:
                 QMessageBox.warning(self, "Lỗi Cache", f"Lỗi đọc Lịch sử: {e}")
         else:
-            QMessageBox.warning(self, "Chưa có Lịch sử", f"Không tìm thấy tệp {CACHE_FILE}. Xin bệ hạ hãy Phân tích thư mục Data ít nhất một lần!")
+            # Ẩn thông báo nếu đang chạy tự động ở lần khởi động đầu tiên
+            if not auto_start:
+                QMessageBox.warning(self, "Chưa có Lịch sử", f"Không tìm thấy tệp {CACHE_FILE}. Xin bệ hạ hãy Phân tích thư mục Data ít nhất một lần!")
 
     def update_csv_progress(self, msg, value):
         self.csv_status_label.setText(msg)
@@ -1217,7 +1229,6 @@ class FlightRadarApp(QMainWindow):
         self.browser.page().runJavaScript(js_code)
 
 if __name__ == '__main__':
-    # Khởi động ứng dụng Radar chính thức sau khi cài đặt thành công!
     app = QApplication(sys.argv)
     window = FlightRadarApp()
     window.show()
