@@ -1,0 +1,20 @@
+12  999        999          100 10890    0  0.0 FCH  FNS Foch TACAN
+12  999        999          100 10895    0  0.0 CLM  FNS Clemenceau TACAN
+12  999        999          100 10900    0  0.0 CDG  FNS Charles_de_Gaulle TACAN
+
+# Most US carriers use AN/URN-25 TACAN with a nominal range of 300NM
+12  999        999          100 10925  300  0.0 NMZ  USS Nimitz TACAN
+12  999        999          100 10935  300  0.0 ESN  USS Eisenhower TACAN
+12  999        999          100 10920  300  0.0 VIN  USS Vinson TACAN
+12  999        999           50 10910  300  0.0 SAN  USS San Antonio TACAN
+12  999        999          100 10940  300  0.0 TRU  USS Truman TACAN
+
+12  999        999            0 11030  200  0.0 ES1  ESSO1 TACAN
+12  999        999            0 11040  200  0.0 ES2  ESSO2 TACAN
+12  999        999            0 11050  200  0.0 ES3  ESSO3 TACAN
+12  999        999            0 11130  200  0.0 TE1  TEXACO1 TACAN
+12  999        999            0 11140  200  0.0 TE2  TEXACO2 TACAN
+12  999        999            0 11150  200  0.0 TE3  TEXACO3 TACAN
+12  999        999            0 102100 200  0.0 MB1  MOBIL1 TACAN
+12  999        999            0 102200 200  0.0 MB2  MOBIL2 TACAN
+12  999        999            0 102300 200  0.0 MB3  MOBIL3 TACAN
